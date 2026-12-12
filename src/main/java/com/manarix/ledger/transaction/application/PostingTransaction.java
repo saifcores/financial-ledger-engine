@@ -1,6 +1,7 @@
 package com.manarix.ledger.transaction.application;
 
 import com.manarix.ledger.idempotency.IdempotencyStore;
+import com.manarix.ledger.outbox.OutboxWriter;
 import com.manarix.ledger.idempotency.IdempotencyStore.IdempotencyRow;
 import com.manarix.ledger.idempotency.RequestHasher;
 import com.manarix.ledger.ledger.domain.TransactionStatus;
@@ -61,6 +62,7 @@ public class PostingTransaction {
     private final EntityManager entityManager;
     private final JsonMapper jsonMapper;
     private final Clock clock;
+    private final OutboxWriter outbox;
 
     public PostingTransaction(
             JdbcTemplate jdbc,
@@ -72,7 +74,8 @@ public class PostingTransaction {
             LedgerEntryRepository entries,
             EntityManager entityManager,
             JsonMapper jsonMapper,
-            Clock clock) {
+            Clock clock,
+            OutboxWriter outbox) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.wallets = wallets;
@@ -83,6 +86,7 @@ public class PostingTransaction {
         this.entityManager = entityManager;
         this.jsonMapper = jsonMapper;
         this.clock = clock;
+        this.outbox = outbox;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -444,6 +448,7 @@ public class PostingTransaction {
     private HttpReply accept(
             UUID reservationId,
             FinancialTransactionEntity transaction) {
+        outbox.appendPosted(transaction);
         TransactionResponse response = TransactionResponse.from(transaction);
         JsonNode body = jsonMapper.valueToTree(response);
         idempotency.complete(
