@@ -52,7 +52,7 @@ The ledger, balance projection, transaction record, idempotency result, and outb
 | Backend       | Spring Boot 4.2                                  |
 | Database      | PostgreSQL 16                                    |
 | Migrations    | Flyway                                           |
-| Messaging     | Apache Kafka (designed, not in the first slice)  |
+| Messaging     | Apache Kafka                                     |
 | API           | REST / JSON                                      |
 | Testing       | JUnit 5, Testcontainers                          |
 | Runtime       | Docker / Docker Compose                          |
@@ -108,13 +108,15 @@ docker compose up -d
 ./mvnw spring-boot:run
 ```
 
-PostgreSQL listens on `localhost:5432` (`ledger` / `ledger`, database `ledger`). The API listens on port `8080`. Kafka is not started in this slice.
+PostgreSQL listens on `localhost:5432` (`ledger` / `ledger`, database `ledger`). Kafka listens on `localhost:9092`. The API listens on port `8080`. `docker compose up -d` starts both PostgreSQL and Kafka.
+
+A failed Kafka publish does not roll back a committed journal. The outbox row stays `PENDING` and is retried with backoff. After five failed attempts it becomes `DEAD`. The `ledger-demo` consumer deduplicates on `eventId`.
 
 ### Current slice
 
-Implemented and covered by tests: money and balanced journals, wallets, the clearing account, idempotent credits, debits, transfers and full reversals, pessimistic wallet locks, and balance projections updated in the same database transaction.
+Implemented and covered by tests: money and balanced journals, wallets, the clearing account, idempotent credits, debits, transfers and full reversals, pessimistic wallet locks, balance projections updated in the same database transaction, and the transactional outbox. Each posted journal inserts one `ledger.transaction.posted` event in that same transaction. A separate publisher sends it to Kafka after commit. SIM-07 covers a stopped broker, recovery, and duplicate delivery.
 
-Not implemented yet: adjustments, reconciliation and projection rebuild, the transactional outbox, Kafka, authentication, and wallet suspend/close endpoints. Wallets are created `ACTIVE`.
+Not implemented yet: adjustments, reconciliation and projection rebuild, authentication, and wallet suspend/close endpoints. Wallets are created `ACTIVE`.
 
 ## API overview
 
@@ -143,7 +145,7 @@ Financial commands require an `Idempotency-Key` header. Optional headers: `X-Cor
 - The first execution returns its natural status. A posted journal returns `201 Created` and the transaction body.
 - An identical retry returns the stored status and the same JSON document. Property order can differ because the body is stored as JSONB. It does not post again.
 - The same key with a different payload returns `409` and `IDEMPOTENCY_CONFLICT`.
-- The key, the journal, the projection, and the stored response commit in one PostgreSQL transaction. A concurrent duplicate waits on the unique constraint, then reads the committed result.
+- The key, the journal, the projection, the outbox event, and the stored response commit in one PostgreSQL transaction. A concurrent duplicate waits on the unique constraint, then reads the committed result. A business rejection stores no outbox event.
 - A committed business rejection (for example insufficient funds) is stored and replayed. A later attempt needs a new key. Technical failures roll the reservation back, so the same key can be retried.
 - A committed key with no stored response is refused with `409` and `IDEMPOTENCY_IN_PROGRESS`. The handler does not post a second journal.
 
@@ -180,9 +182,10 @@ This repository is a portfolio engineering case study. Features should be marked
 - [ ] Implement audited adjustments.
 - [x] Update balance projections in the posting transaction.
 - [ ] Add reconciliation and projection rebuild.
-- [ ] Integrate the transactional outbox and Kafka publisher.
+- [x] Integrate the transactional outbox and Kafka publisher.
 - [x] Add integration and concurrency tests for SIM-01 through SIM-06.
-- [ ] Add property-based tests, architecture tests, and the Kafka failure simulation.
+- [x] Add the Kafka failure simulation (SIM-07).
+- [ ] Add property-based tests and architecture tests.
 - [x] Add Docker Compose for PostgreSQL and a runnable README.
 - [ ] Add metrics, tracing, and the observability stack.
 
