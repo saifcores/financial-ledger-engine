@@ -28,6 +28,11 @@ public abstract class LedgerIntegrationTest {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("ledger.outbox.publisher-enabled", () -> "false");
+        registry.add("ledger.outbox.consumer-enabled", () -> "false");
+        registry.add("ledger.outbox.topic-auto-create", () -> "false");
+        registry.add("spring.kafka.bootstrap-servers", () -> "127.0.0.1:1");
+        registry.add("spring.kafka.admin.auto-create", () -> "false");
     }
 
     @Autowired
